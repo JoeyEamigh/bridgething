@@ -29,6 +29,7 @@ impl WhisperSpeech {
   }
 
   fn armed<'a>(&self, held: &'a mut Option<(PathBuf, WhisperContext)>) -> Result<&'a WhisperContext, String> {
+    cpu_supported()?;
     let weights = self
       .paths
       .asr_weights()
@@ -120,6 +121,29 @@ pub fn check(weights: &Path) -> Result<(), String> {
   .map_err(|error| error.to_string())?;
   if head != GGML_MAGIC {
     return Err("the asr model does not open with a ggml header".to_owned());
+  }
+  Ok(())
+}
+
+fn cpu_supported() -> Result<(), String> {
+  #[cfg(target_arch = "x86_64")]
+  {
+    let missing: Vec<&str> = [
+      ("avx", std::arch::is_x86_feature_detected!("avx")),
+      ("avx2", std::arch::is_x86_feature_detected!("avx2")),
+      ("fma", std::arch::is_x86_feature_detected!("fma")),
+      ("f16c", std::arch::is_x86_feature_detected!("f16c")),
+      ("bmi2", std::arch::is_x86_feature_detected!("bmi2")),
+    ]
+    .into_iter()
+    .filter_map(|(feature, present)| (!present).then_some(feature))
+    .collect();
+    if !missing.is_empty() {
+      return Err(format!(
+        "this cpu lacks {}, which on-device speech recognition needs",
+        missing.join(", ")
+      ));
+    }
   }
   Ok(())
 }

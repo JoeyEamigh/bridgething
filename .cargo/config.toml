@@ -1,3 +1,10 @@
 [env]
 TS_RS_EXPORT_DIR = { value = "target/ts-rs-export", relative = true }
 CMAKE_POLICY_VERSION_MINIMUM = "3.5"
+# ggml defaults to -march=native, which bakes the build host's isa into shipped binaries; pin x86-64-v3 instead
+GGML_NATIVE = "OFF"
+GGML_AVX = "ON"
+GGML_AVX2 = "ON"
+GGML_FMA = "ON"
+GGML_F16C = "ON"
+GGML_BMI2 = "ON"
