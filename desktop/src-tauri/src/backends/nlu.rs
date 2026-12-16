@@ -1,10 +1,11 @@
 use std::{
   path::{Path, PathBuf},
-  sync::Mutex,
+  sync::{LazyLock, Mutex},
 };
 
 use bridgething_companion::backend::{NluModelOutputs, NluModelRunner, NluRunnerError};
 use ort::{
+  environment::Environment,
   session::{Session, SessionOutputs, builder::GraphOptimizationLevel},
   value::Tensor,
 };
@@ -13,6 +14,9 @@ use crate::backends::ModelPaths;
 
 const MODEL_NAME: &str = "model.onnx";
 
+static ENVIRONMENT: LazyLock<Result<Environment, String>> =
+  LazyLock::new(|| ort::init().build().map_err(|error| error.to_string()));
+
 struct Model {
   session: Session,
   closed_heads: usize,
@@ -20,7 +24,8 @@ struct Model {
 
 impl Model {
   fn open(bundle_dir: &Path) -> Result<Self, String> {
-    let session = Session::builder()
+    let environment = ENVIRONMENT.as_ref().map_err(Clone::clone)?;
+    let session = Session::builder(environment)
       .map_err(|error| error.to_string())?
       .with_optimization_level(GraphOptimizationLevel::Level3)
       .map_err(|error| error.to_string())?

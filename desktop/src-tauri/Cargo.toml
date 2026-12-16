@@ -79,7 +79,7 @@ objc2-av-foundation = { version = "0.3.2", default-features = false, features = 
 objc2-core-audio-types = "0.3.2"
 objc2-core-media = { version = "0.3.2", default-features = false, features = ["std", "CMBlockBuffer", "objc2-core-audio-types", "objc2-core-video"] }
 objc2-core-video = { version = "0.3.2", default-features = false, features = ["std", "CVBase", "CVBuffer", "CVImageBuffer", "CVPixelBuffer", "CVPixelBufferPool", "CVReturn"] }
-ort = "2.0.0-rc.13"
+ort = "2.0.0-rc.15"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = "0.6.2"
@@ -103,7 +103,7 @@ whisper-rs = { version = "0.16.0", features = ["metal"] }
 
 [target.'cfg(any(target_os = "windows", target_os = "linux"))'.dependencies]
 image = { version = "0.25.10", default-features = false, features = ["bmp", "gif", "jpeg", "png", "pnm", "tiff", "webp"] }
-ort = "2.0.0-rc.13"
+ort = "2.0.0-rc.15"
 thiserror.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
