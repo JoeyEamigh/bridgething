@@ -29,7 +29,7 @@ public object BondWatcher {
         val appCtx = context.applicationContext
         val filter = IntentFilter(BluetoothDevice.ACTION_BOND_STATE_CHANGED)
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
-            appCtx.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            appCtx.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
         } else {
             @Suppress("UnspecifiedRegisterReceiverFlag")
             appCtx.registerReceiver(receiver, filter)
