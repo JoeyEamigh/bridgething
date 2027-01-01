@@ -23,7 +23,7 @@ use std::{
   collections::HashMap,
   sync::{
     Arc, Mutex,
-    atomic::{AtomicBool, Ordering},
+    atomic::{AtomicBool, AtomicUsize, Ordering},
   },
   time::Duration,
 };
@@ -334,6 +334,25 @@ impl SpeechRecognizer for SaidAloud {
   }
 }
 
+struct FailsToPrepare {
+  failures: usize,
+  prepared: AtomicUsize,
+}
+
+impl SpeechRecognizer for FailsToPrepare {
+  fn prepare(&self, sink: Arc<PrepareSink>) {
+    if self.prepared.fetch_add(1, Ordering::SeqCst) < self.failures {
+      sink.on_failed("the speech model could not be downloaded".into());
+    } else {
+      sink.on_ready();
+    }
+  }
+
+  fn transcribe(&self, _pcm: Vec<f32>, _sample_rate_hz: u32, sink: Arc<TranscriptionSink>) {
+    sink.fail("not prepared".into());
+  }
+}
+
 struct PlayNaming(String);
 
 #[async_trait::async_trait]
@@ -465,6 +484,33 @@ async fn a_session_that_can_transcribe_announces_voice_and_one_that_cannot_does_
     Some(false),
     "a companion with no recognizer must never be handed a turn's audio"
   );
+}
+
+#[tokio::test(start_paused = true)]
+async fn voice_is_withheld_until_the_recognizer_manages_to_prepare() {
+  let link = Arc::new(HandLink::default());
+  let recognizer = Arc::new(FailsToPrepare {
+    failures: 2,
+    prepared: AtomicUsize::new(0),
+  });
+  let (session, _heard, _spool) = session_hearing(link.clone(), recognizer.clone());
+  session.start();
+  link.connect(DEVICE).await;
+  assert!(eventually(|| announced_voice(&link.heard_by(DEVICE)).is_some()).await);
+  assert_eq!(
+    announced_voice(&link.heard_by(DEVICE)),
+    Some(false),
+    "a recognizer that failed to prepare must not be handed a turn's audio"
+  );
+
+  for _ in 0..120 {
+    if announced_voice(&link.heard_by(DEVICE)) == Some(true) {
+      break;
+    }
+    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+  }
+  assert_eq!(announced_voice(&link.heard_by(DEVICE)), Some(true));
+  assert_eq!(recognizer.prepared.load(Ordering::SeqCst), 3);
 }
 
 #[tokio::test(flavor = "multi_thread")]

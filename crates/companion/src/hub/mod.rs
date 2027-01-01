@@ -72,7 +72,7 @@ struct Announced {
   host: HostInfo,
   flags: CapabilityFlags,
   geo_usable: bool,
-  voice: bool,
+  voice_usable: bool,
 }
 
 pub struct Hub {
@@ -86,13 +86,7 @@ pub struct Hub {
 }
 
 impl Hub {
-  pub fn new(
-    link: Arc<dyn OutboundLink>,
-    host: HostInfo,
-    flags: CapabilityFlags,
-    host_owns_volume: bool,
-    voice: bool,
-  ) -> Arc<Self> {
+  pub fn new(link: Arc<dyn OutboundLink>, host: HostInfo, flags: CapabilityFlags, host_owns_volume: bool) -> Arc<Self> {
     Arc::new(Self {
       now_playing: NowPlayingHub::init(link.clone(), host_owns_volume),
       link,
@@ -115,7 +109,7 @@ impl Hub {
         host,
         flags,
         geo_usable: true,
-        voice,
+        voice_usable: false,
       }),
     })
   }
@@ -344,14 +338,24 @@ impl Hub {
     }
   }
 
+  pub async fn set_voice_usable(&self, usable: bool) {
+    let changed = {
+      let mut announced = self.announced.lock().unwrap();
+      std::mem::replace(&mut announced.voice_usable, usable) != usable
+    };
+    if changed {
+      self.announce().await;
+    }
+  }
+
   pub fn compose_capabilities(&self) -> GatewayCapabilities {
-    let (host, flags, geo_usable, voice) = {
+    let (host, flags, geo_usable, voice_usable) = {
       let announced = self.announced.lock().unwrap();
       (
         announced.host.clone(),
         announced.flags,
         announced.geo_usable,
-        announced.voice,
+        announced.voice_usable,
       )
     };
     let library = ProviderRegistry::library(self);
@@ -384,7 +388,7 @@ impl Hub {
         lyrics: true,
         playback_targets: supports_targets,
         forward: false,
-        voice,
+        voice: voice_usable,
       },
       audio: AudioCapabilities::default(),
       music_provider: library

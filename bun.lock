@@ -73,7 +73,7 @@
     },
     "mobile": {
       "name": "@bridgething/mobile",
-      "version": "0.17.1",
+      "version": "0.17.2",
       "dependencies": {
         "@bottom-tabs/react-navigation": "^1.4.0",
         "@bridgething/catalog": "workspace:*",

@@ -82,7 +82,6 @@ impl Stage {
         voice_model: false,
       },
       false,
-      false,
     );
     hub.start();
     Stage {

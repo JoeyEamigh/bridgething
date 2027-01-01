@@ -52,7 +52,8 @@ use crate::{
   },
   backend::{
     AlwaysAllows, ConnectivityInbox, ForeignHttp, ForeignModelValidator, ForeignTransferPolicy, ForeignWs, HostClock,
-    LinkDevice, LinkEvent, LinkInbox, LinkTransport, PrepareEvent, PrepareSink, VolumeInbox, VolumeLevel,
+    LinkDevice, LinkEvent, LinkInbox, LinkTransport, PrepareEvent, PrepareSink, SpeechRecognizer, VolumeInbox,
+    VolumeLevel,
   },
   cache::PhoneCache,
   dayparting::Dayparting,
@@ -114,6 +115,8 @@ const LOG_RING_CAPACITY: usize = 2000;
 const COMPANION_UPDATE_DIR: &str = "companion-update";
 const DEVICE_RECORDS_FILE: &str = "device-records.json";
 const BLOB_HANDLES_DIR: &str = "blob-handles";
+const SPEECH_RETRY_FIRST: std::time::Duration = std::time::Duration::from_secs(15);
+const SPEECH_RETRY_CEILING: std::time::Duration = std::time::Duration::from_secs(600);
 const LOG_BACKFILL_LINES: u32 = 1000;
 const LOG_BACKFILL_DEADLINE: std::time::Duration = std::time::Duration::from_secs(5);
 
@@ -193,6 +196,7 @@ pub struct Session {
   log_ring: Arc<DeviceLogRing>,
   models: Option<Arc<VoiceModels>>,
   models_watch: Mutex<Option<JoinHandle<()>>>,
+  speech_prepare: Mutex<Option<JoinHandle<()>>>,
   voice: Arc<VoiceController>,
   voice_bundle: tokio::sync::Mutex<Option<std::path::PathBuf>>,
   catalog: ProviderCatalog,
@@ -327,7 +331,6 @@ impl Session {
       config.host.clone(),
       flags,
       backends.volume.is_some(),
-      backends.speech.is_some(),
     );
     hub.persist_devices(std::path::Path::new(&config.state_dir).join(DEVICE_RECORDS_FILE));
     hub.set_priority_sync(recalled.provider_priority.clone());
@@ -350,6 +353,7 @@ impl Session {
       log_ring,
       models,
       models_watch: Mutex::new(None),
+      speech_prepare: Mutex::new(None),
       voice: Arc::new(VoiceController::new(None, VoiceControllerConfig::default())),
       voice_bundle: tokio::sync::Mutex::new(None),
       catalog,
@@ -604,23 +608,36 @@ impl Session {
       .is_none_or(|policy| policy.allows_large_transfer())
   }
 
-  fn prepare_speech(&self) {
+  fn prepare_speech(self: &Arc<Self>) {
     let Some(recognizer) = self.backends.speech.clone() else {
       return;
     };
-    let (sink, mut events) = PrepareSink::channel();
-    tokio::task::spawn_blocking(move || recognizer.prepare(sink));
-    tokio::spawn(async move {
-      while let Some(event) = events.recv().await {
-        match event {
-          PrepareEvent::Progress { received, total } => {
-            tracing::debug!(received, total, "the speech assets are downloading");
-          }
-          PrepareEvent::Ready => tracing::info!("the speech recognizer is ready"),
-          PrepareEvent::Failed { reason } => tracing::warn!(%reason, "the speech recognizer is unavailable"),
+    let session = Arc::downgrade(self);
+    let preparing = tokio::spawn(async move {
+      let mut wait = SPEECH_RETRY_FIRST;
+      let mut reported = None;
+      loop {
+        let outcome = ready_to_listen(recognizer.clone()).await;
+        let Some(session) = session.upgrade() else {
+          return;
+        };
+        session.hub.set_voice_usable(outcome.is_ok()).await;
+        drop(session);
+        let Err(reason) = outcome else {
+          tracing::info!("the speech recognizer is ready");
+          return;
+        };
+        if reported.as_ref() != Some(&reason) {
+          tracing::warn!(%reason, "the speech recognizer is unavailable");
+          reported = Some(reason);
         }
+        tokio::time::sleep(wait).await;
+        wait = (wait * 2).min(SPEECH_RETRY_CEILING);
       }
     });
+    if let Some(previous) = self.speech_prepare.lock().unwrap().replace(preparing) {
+      previous.abort();
+    }
   }
 
   async fn refresh_voice_model(&self) {
@@ -814,6 +831,7 @@ impl Session {
     self.networks.lock().unwrap().clear();
     for held in [
       &self.models_watch,
+      &self.speech_prepare,
       &self.inbox,
       &self.connectivity_pump,
       &self.volume_pump,
@@ -1448,6 +1466,21 @@ impl AckSink for LinkAcks {
       let _ = link.event(GatewayToBridgeTransferMsgEvent::Ack(ack)).await;
     });
   }
+}
+
+async fn ready_to_listen(recognizer: Arc<dyn SpeechRecognizer>) -> Result<(), String> {
+  let (sink, mut events) = PrepareSink::channel();
+  tokio::task::spawn_blocking(move || recognizer.prepare(sink));
+  while let Some(event) = events.recv().await {
+    match event {
+      PrepareEvent::Progress { received, total } => {
+        tracing::debug!(received, total, "the speech assets are downloading");
+      }
+      PrepareEvent::Ready => return Ok(()),
+      PrepareEvent::Failed { reason } => return Err(reason),
+    }
+  }
+  Err("the recognizer never answered".into())
 }
 
 async fn retune_log_tap(gateway: &Gateway, token: String, verbosity: Option<libbridgething::LogLevel>) {

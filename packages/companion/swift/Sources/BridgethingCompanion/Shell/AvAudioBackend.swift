@@ -125,7 +125,7 @@
         }
     }
 
-    private final class EarconPlayerStore: NSObject, AVAudioPlayerDelegate, @unchecked Sendable {
+    private nonisolated final class EarconPlayerStore: NSObject, AVAudioPlayerDelegate, @unchecked Sendable {
         private let lock = NSLock()
         private var players: [ObjectIdentifier: (AVAudioPlayer, @Sendable (Bool) -> Void)] = [:]
 

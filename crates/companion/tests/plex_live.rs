@@ -82,7 +82,6 @@ async fn signed_in() -> Option<Live> {
       voice_model: false,
     },
     false,
-    false,
   );
   hub.start();
   let secrets = Arc::new(MemorySecrets::default());
